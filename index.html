@@ -59,6 +59,9 @@ dialog::backdrop{background:#000a}
 #items{list-style:none;padding:0;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto}
 #items li{display:flex;justify-content:space-between;padding:12px 4px;border-top:1px solid #39404c;font-size:18px}
 #close{flex:none;width:100%}
+#goal{padding:10px 12px;border-radius:8px;background:#20242c}
+#target{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:8px;align-items:center;text-align:center}
+#target b{font-size:36px;font-weight:800}
 #past{background:#ffd166;color:#14171c;border-radius:8px;padding:10px;width:100%;font-size:15px}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -69,12 +72,12 @@ dialog::backdrop{background:#000a}
   <button id="past" hidden></button>
   <section id="day">
     <div class="row"><span id="dayName"></span><span class="left muted" id="dayLeft"></span></div>
-    <div class="row" style="margin-top:6px"><span id="dayTotal" aria-live="polite"></span><span class="muted">of 2,250</span></div>
+    <div class="row" style="margin-top:6px"><span id="dayTotal" aria-live="polite"></span><button id="goal" class="muted" aria-label="Change daily target"></button></div>
     <div class="bar"><i id="dayBar"></i></div>
   </section>
   <section id="week">
     <div id="weekNav"><button id="prev" aria-label="Previous week">‹</button><span id="weekName"></span><button id="next" aria-label="Next week">›</button></div>
-    <div class="row"><span><span id="weekTotal"></span> <span class="muted">of 15,750</span></span><span class="left muted" id="weekLeft"></span></div>
+    <div class="row"><span><span id="weekTotal"></span> <span class="muted" id="weekOf"></span></span><span class="left muted" id="weekLeft"></span></div>
     <div class="bar"><i id="weekBar"></i></div>
   </section>
   <div id="strip"></div>
@@ -94,9 +97,15 @@ dialog::backdrop{background:#000a}
   <ol id="items"></ol>
   <button class="act" id="close">Close</button>
 </dialog>
+<dialog id="goalSheet" aria-labelledby="goalTitle">
+  <span id="goalTitle">Daily target</span>
+  <div id="target"><button class="act" id="less" aria-label="Lower target by 50">−50</button><b id="targetNow" aria-live="polite"></b><button class="act" id="more" aria-label="Raise target by 50">+50</button></div>
+  <span class="muted" id="targetWeek" style="text-align:center"></span>
+  <button class="act" id="goalDone">Done</button>
+</dialog>
 <script>
 // ---- Edit these to change the app ----
-const DAY_TARGET = 2250, WEEK_TARGET = 15750, DAY_ENDS_HOUR = 3, STEP = 50;
+const DEFAULT_TARGET = 2250, MIN_TARGET = 1200, MAX_TARGET = 6000, DAY_ENDS_HOUR = 3, STEP = 50;
 const FOODS = [ // name, calories, color
   ['coffee', 100, '#d9a066'], ['cereal', 250, '#ffd166'], ['sandwich', 350, '#8fd694'],
   ['slice', 350, '#ff8a65'], ['burger', 350, '#f28b9b'], ['alcohol', 150, '#b79cf2']];
@@ -104,11 +113,12 @@ const MISC = [['misc', 50, '#a5d8f3'], ['misc', 100, '#7cc4ec'], ['misc', 200, '
 const EXERCISE = [['exercise', -50, '#5ee0c5']]; // negative subtracts from the day
 // --------------------------------------
 
-const KEY = 'sickcalz.v1', $ = id => document.getElementById(id), fmt = n => n.toLocaleString('en-US').replace('-', '−');
-let log = {};
+const KEY = 'sickcalz.v1', TARGET_KEY = 'sickcalz.target', $ = id => document.getElementById(id), fmt = n => n.toLocaleString('en-US').replace('-', '−');
+let log = {}, target = DEFAULT_TARGET;
 try { log = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+try { const t = Number(localStorage.getItem(TARGET_KEY)); if (t >= MIN_TARGET && t <= MAX_TARGET) target = t; } catch (e) {}
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(log)); }
+  try { localStorage.setItem(KEY, JSON.stringify(log)); localStorage.setItem(TARGET_KEY, target); }
   catch (e) { alert('Could not save. Turn off Private Browsing or free up storage.'); }
 }
 const key = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -139,14 +149,16 @@ function render(flash) {
   $('dayTotal').textContent = fmt(d);
   $('weekTotal').textContent = fmt(w);
   $('weekName').textContent = (sun === sunday(now) ? 'This week, ' : '') + show(sun, short) + ' – ' + show(days[6], short);
-  meter('day', d, DAY_TARGET, 'dayLeft', 'dayBar');
-  meter('week', w, WEEK_TARGET, 'weekLeft', 'weekBar');
+  $('goal').textContent = 'of ' + fmt(target);
+  $('weekOf').textContent = 'of ' + fmt(target * 7);
+  meter('day', d, target, 'dayLeft', 'dayBar');
+  meter('week', w, target * 7, 'weekLeft', 'weekBar');
   $('next').disabled = sun === sunday(now);
   $('strip').replaceChildren(...days.map(k => {
     const b = document.createElement('button'), v = document.createElement('b'), t = sum(k);
     b.textContent = show(k, { weekday: 'short' });
     v.textContent = (log[k] || []).length ? fmt(t) : '–';
-    if (t > DAY_TARGET) v.className = 'hot';
+    if (t > target) v.className = 'hot';
     b.append(v); b.disabled = k > now;
     if (k === sel) { b.className = 'sel'; b.setAttribute('aria-current', 'date'); }
     b.onclick = () => { sel = k; render(); };
@@ -173,6 +185,18 @@ const bump = x => change(l => { const e = l[l.length - 1]; if (e) e.c = adjust(e
 $('plus').onclick = () => bump(STEP);
 $('minus').onclick = () => bump(-STEP);
 $('undo').onclick = () => change(l => l.pop());
+function goal(x) {
+  target = Math.max(MIN_TARGET, Math.min(MAX_TARGET, target + x));
+  if (x) { save(); render(); }
+  $('targetNow').textContent = fmt(target);
+  $('targetWeek').textContent = fmt(target * 7) + ' a week';
+  $('less').disabled = target <= MIN_TARGET; $('more').disabled = target >= MAX_TARGET;
+}
+$('goal').onclick = () => { goal(0); $('goalSheet').showModal(); };
+$('less').onclick = () => goal(-STEP);
+$('more').onclick = () => goal(STEP);
+$('goalDone').onclick = () => $('goalSheet').close();
+$('goalSheet').onclick = e => { if (e.target === $('goalSheet')) $('goalSheet').close(); };
 $('list').onclick = () => {
   $('sheetDay').textContent = $('dayName').textContent;
   $('sheetTotal').textContent = fmt(sum(sel));
@@ -187,7 +211,7 @@ $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').close(); };
 $('past').onclick = () => { roll(); sel = now; render(); };
 $('prev').onclick = () => { sel = add(sunday(sel), -1); render(); };
 $('next').onclick = () => { const k = add(sunday(sel), 7); sel = add(k, 6) > now ? now : add(k, 6); render(); };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { $('sheet').close(); now = today(); sel = now; render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { $('sheet').close(); $('goalSheet').close(); now = today(); sel = now; render(); } });
 setInterval(() => { if (roll()) render(); }, 30000);
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
