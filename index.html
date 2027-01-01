@@ -47,9 +47,16 @@ button:disabled{opacity:.32;cursor:default}
 #last{margin-top:auto;text-align:center;min-height:20px}
 #last.flash{animation:f .35s}
 @keyframes f{from{color:#4cc38a;transform:scale(1.08)}}
-#acts{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px}
+#acts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .act{height:56px;border-radius:12px;background:#333a46;font-size:19px;font-weight:800}
 #undo{background:#7d2b26}
+dialog{margin:auto auto 0;width:100%;max-width:480px;max-height:85vh;max-height:85dvh;border:0;border-radius:16px 16px 0 0;background:#20242c;color:inherit;
+ padding:16px 16px calc(env(safe-area-inset-bottom) + 16px)}
+dialog[open]{display:flex;flex-direction:column;gap:12px}
+dialog::backdrop{background:#000a}
+#items{list-style:none;padding:0;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto}
+#items li{display:flex;justify-content:space-between;padding:12px 4px;border-top:1px solid #39404c;font-size:18px}
+#close{flex:none;width:100%}
 #past{background:#ffd166;color:#14171c;border-radius:8px;padding:10px;width:100%;font-size:15px}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -75,9 +82,15 @@ button:disabled{opacity:.32;cursor:default}
   <div id="acts">
     <button class="act" id="minus" aria-label="Subtract 50 from last entry">−50</button>
     <button class="act" id="plus" aria-label="Add 50 to last entry">+50</button>
+    <button class="act" id="list">List</button>
     <button class="act" id="undo">Undo</button>
   </div>
 </main>
+<dialog id="sheet" aria-labelledby="sheetDay">
+  <div class="row"><span id="sheetDay"></span><b id="sheetTotal"></b></div>
+  <ol id="items"></ol>
+  <button class="act" id="close">Close</button>
+</dialog>
 <script>
 // ---- Edit these to change the app ----
 const DAY_TARGET = 2250, WEEK_TARGET = 15750, DAY_ENDS_HOUR = 3, STEP = 50;
@@ -133,7 +146,7 @@ function render(flash) {
     return b;
   }));
   $('last').textContent = last ? 'Last: ' + last.n + ' ' + last.c : 'Nothing logged';
-  $('undo').disabled = $('plus').disabled = !last;
+  $('undo').disabled = $('list').disabled = $('plus').disabled = !last;
   $('minus').disabled = !last || last.c <= STEP;
   if (flash) { $('last').classList.remove('flash'); void $('last').offsetWidth; $('last').classList.add('flash'); }
 }
@@ -152,10 +165,21 @@ const bump = x => change(l => { const e = l[l.length - 1]; if (e) e.c = Math.max
 $('plus').onclick = () => bump(STEP);
 $('minus').onclick = () => bump(-STEP);
 $('undo').onclick = () => change(l => l.pop());
+$('list').onclick = () => {
+  $('sheetDay').textContent = $('dayName').textContent;
+  $('sheetTotal').textContent = fmt(sum(sel));
+  $('items').replaceChildren(...(log[sel] || []).map(e => {
+    const li = document.createElement('li'), v = document.createElement('b');
+    li.textContent = e.n; v.textContent = fmt(e.c); li.append(v); return li;
+  }));
+  $('sheet').showModal();
+};
+$('close').onclick = () => $('sheet').close();
+$('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').close(); };
 $('past').onclick = () => { roll(); sel = now; render(); };
 $('prev').onclick = () => { sel = add(sunday(sel), -1); render(); };
 $('next').onclick = () => { const k = add(sunday(sel), 7); sel = add(k, 6) > now ? now : add(k, 6); render(); };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { now = today(); sel = now; render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { $('sheet').close(); now = today(); sel = now; render(); } });
 setInterval(() => { if (roll()) render(); }, 30000);
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
