@@ -39,11 +39,13 @@ button:disabled{opacity:.32;cursor:default}
 #strip .sel{background:#f4f5f7;color:#14171c}
 #strip .sel b.hot{color:#b3261e}
 .grid{display:grid;gap:8px;flex:1 1 auto}
-#foods{grid-template-columns:repeat(3,1fr);grid-auto-rows:minmax(72px,1fr);flex-grow:2;max-height:240px}
+#foods{grid-template-columns:repeat(3,1fr);grid-auto-rows:minmax(64px,1fr);flex-grow:2;max-height:240px}
 #misc{grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(64px,1fr);max-height:100px}
 .food{border-radius:12px;color:#14171c;font-size:17px;padding:4px}
 .food b{display:block;font-size:22px;font-weight:800}
 .food:active,.act:active{transform:scale(.95);filter:brightness(1.15)}
+#exercise{display:flex;flex-direction:column}
+#exercise .food{height:48px;display:flex;align-items:center;justify-content:center;gap:8px}
 #last{margin-top:auto;text-align:center;min-height:20px}
 #last.flash{animation:f .35s}
 @keyframes f{from{color:#4cc38a;transform:scale(1.08)}}
@@ -78,6 +80,7 @@ dialog::backdrop{background:#000a}
   <div id="strip"></div>
   <div class="grid" id="foods"></div>
   <div class="grid" id="misc"></div>
+  <div id="exercise"></div>
   <div id="last"></div>
   <div id="acts">
     <button class="act" id="minus" aria-label="Subtract 50 from last entry">−50</button>
@@ -98,9 +101,10 @@ const FOODS = [ // name, calories, color
   ['coffee', 100, '#d9a066'], ['cereal', 250, '#ffd166'], ['sandwich', 350, '#8fd694'],
   ['slice', 350, '#ff8a65'], ['burger', 350, '#f28b9b'], ['alcohol', 150, '#b79cf2']];
 const MISC = [['misc', 50, '#a5d8f3'], ['misc', 100, '#7cc4ec'], ['misc', 200, '#57aee2'], ['misc', 250, '#3f9bd6']];
+const EXERCISE = [['exercise', -50, '#5ee0c5']]; // negative subtracts from the day
 // --------------------------------------
 
-const KEY = 'sickcalz.v1', $ = id => document.getElementById(id), fmt = n => n.toLocaleString('en-US');
+const KEY = 'sickcalz.v1', $ = id => document.getElementById(id), fmt = n => n.toLocaleString('en-US').replace('-', '−');
 let log = {};
 try { log = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 function save() {
@@ -117,10 +121,13 @@ const show = (k, o) => date(k).toLocaleDateString('en-US', o);
 
 let now = today(), sel = now;
 
+// Food stays at +50 or more, exercise at -50 or less.
+const adjust = (c, x) => c < 0 ? Math.min(-STEP, c + x) : Math.max(STEP, c + x);
+
 function meter(box, total, target, left, bar) {
   $(box).classList.toggle('over', total > target);
   $(left).textContent = total > target ? fmt(total - target) + ' over' : fmt(target - total) + ' left';
-  $(bar).style.width = Math.min(100, total / target * 100) + '%';
+  $(bar).style.width = Math.max(0, Math.min(100, total / target * 100)) + '%';
 }
 function render(flash) {
   const sun = sunday(sel), days = [...Array(7)].map((_, i) => add(sun, i));
@@ -145,23 +152,24 @@ function render(flash) {
     b.onclick = () => { sel = k; render(); };
     return b;
   }));
-  $('last').textContent = last ? 'Last: ' + last.n + ' ' + last.c : 'Nothing logged';
-  $('undo').disabled = $('list').disabled = $('plus').disabled = !last;
-  $('minus').disabled = !last || last.c <= STEP;
+  $('last').textContent = last ? 'Last: ' + last.n + ' ' + fmt(last.c) : 'Nothing logged';
+  $('undo').disabled = $('list').disabled = !last;
+  $('plus').disabled = !last || adjust(last.c, STEP) === last.c;
+  $('minus').disabled = !last || adjust(last.c, -STEP) === last.c;
   if (flash) { $('last').classList.remove('flash'); void $('last').offsetWidth; $('last').classList.add('flash'); }
 }
 // If the day rolled over while the app was open, move to the new day before logging.
 function roll() { const t = today(); if (t !== now) { if (sel === now) sel = t; now = t; return true; } }
 function change(fn) { roll(); fn(log[sel] = log[sel] || []); if (!log[sel].length) delete log[sel]; save(); render(true); }
 
-for (const [id, items] of [['foods', FOODS], ['misc', MISC]])
+for (const [id, items] of [['foods', FOODS], ['misc', MISC], ['exercise', EXERCISE]])
   for (const [n, c, color] of items) {
     const b = document.createElement('button'), v = document.createElement('b');
-    b.className = 'food'; b.style.background = color; b.textContent = n; v.textContent = c; b.append(v);
+    b.className = 'food'; b.style.background = color; b.textContent = n; v.textContent = fmt(c); b.append(v);
     b.onclick = () => change(l => l.push({ n, c }));
     $(id).append(b);
   }
-const bump = x => change(l => { const e = l[l.length - 1]; if (e) e.c = Math.max(STEP, e.c + x); });
+const bump = x => change(l => { const e = l[l.length - 1]; if (e) e.c = adjust(e.c, x); });
 $('plus').onclick = () => bump(STEP);
 $('minus').onclick = () => bump(-STEP);
 $('undo').onclick = () => change(l => l.pop());
